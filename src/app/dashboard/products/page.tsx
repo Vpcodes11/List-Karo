@@ -19,10 +19,11 @@ import {
   Search,
   Sparkles,
 } from "lucide-react";
-import { db } from "@/lib/db";
+import { useDb } from "@/lib/db-context";
 import { formatINR } from "@/lib/utils";
 
 export default function ProductsPage() {
+  const db = useDb();
   const [products, setProducts] = useState(db.products);
   const [search, setSearch] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);

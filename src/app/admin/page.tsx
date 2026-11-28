@@ -19,11 +19,12 @@ import {
   Store,
   Users,
 } from "lucide-react";
-import { db } from "@/lib/db";
+import { useDb } from "@/lib/db-context";
 import { formatINR } from "@/lib/utils";
 import { MarketplaceId } from "@/types";
 
 export default function AdminPage() {
+  const db = useDb();
   const [pricingRules, setPricingRules] = useState(db.pricingRules);
   const [templates, setTemplates] = useState(db.templates);
   const [selectedTemplate, setSelectedTemplate] = useState(templates[0]);

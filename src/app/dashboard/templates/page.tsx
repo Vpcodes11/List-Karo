@@ -5,10 +5,11 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { CheckCircle2, FileCode2, Layers, Settings } from "lucide-react";
-import { db } from "@/lib/db";
+import { useDb } from "@/lib/db-context";
 import { MarketplaceId } from "@/types";
 
 export default function TemplatesPage() {
+  const db = useDb();
   const [templates, setTemplates] = useState(db.templates);
   const [selectedTemplate, setSelectedTemplate] = useState(templates[0]);
 

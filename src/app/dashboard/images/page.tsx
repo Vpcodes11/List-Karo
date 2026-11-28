@@ -14,10 +14,11 @@ import {
   ShieldCheck,
   XCircle,
 } from "lucide-react";
-import { db } from "@/lib/db";
+import { useDb } from "@/lib/db-context";
 import { checkMarketplaceImages } from "@/lib/images/checker";
 
 export default function ImageCompliancePage() {
+  const db = useDb();
   const [filter, setFilter] = useState<"all" | "compliant" | "warning" | "rejected">("all");
   const products = db.products;
 

@@ -17,9 +17,10 @@ import {
   Store,
   Zap,
 } from "lucide-react";
-import { db } from "@/lib/db";
+import { useDb } from "@/lib/db-context";
 
 export default function SettingsPage() {
+  const db = useDb();
   const store = db.stores[0];
   const subscription = db.subscriptions[0];
   const [copiedWebhook, setCopiedWebhook] = useState<string | null>(null);

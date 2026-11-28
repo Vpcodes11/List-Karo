@@ -15,10 +15,11 @@ import {
   RefreshCw,
   Zap,
 } from "lucide-react";
-import { db } from "@/lib/db";
+import { useDb } from "@/lib/db-context";
 import { formatINR } from "@/lib/utils";
 
 export default function InventorySyncPage() {
+  const db = useDb();
   const [products, setProducts] = useState(db.products);
   const [reExportSuccess, setReExportSuccess] = useState<string | null>(null);
 

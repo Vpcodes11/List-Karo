@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -25,8 +25,8 @@ import {
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
-import { db } from "@/lib/db";
-import { MarketplaceId, OptimizedListingData } from "@/types";
+import { useDb } from "@/lib/db-context";
+import { MarketplaceId, OptimizedListingData, Product } from "@/types";
 import { MARKETPLACE_RULES, validateListingForMarketplace } from "@/lib/marketplaces/rules";
 import { checkMarketplaceImages } from "@/lib/images/checker";
 import { calculateMarketplacePrice } from "@/lib/pricing/calculator";
@@ -35,10 +35,24 @@ import { formatINR } from "@/lib/utils";
 const MARKETPLACES: MarketplaceId[] = ["amazon", "flipkart", "meesho", "myntra", "jiomart"];
 
 export default function ProductDetailPage() {
+  const db = useDb();
   const params = useParams();
   const productId = params?.id as string;
 
-  const product = db.products.find((p) => p.id === productId) || db.products[0];
+  const product = db.products.find((p) => p.id === productId);
+  if (!product) {
+    return (
+      <div className="rounded-xl border bg-white p-8 text-center text-sm text-slate-600">
+        Product not found. <Link href="/dashboard/products" className="underline">Back to products</Link>
+      </div>
+    );
+  }
+  return <ProductEditor product={product} />;
+}
+
+function ProductEditor({ product }: { product: Product }) {
+  const db = useDb();
+  const router = useRouter();
   const [selectedMarketplace, setSelectedMarketplace] = useState<MarketplaceId>("amazon");
   const [isOptimizing, setIsOptimizing] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
@@ -48,27 +62,21 @@ export default function ProductDetailPage() {
     (l) => l.product_id === product.id && l.marketplace_id === selectedMarketplace
   );
 
+  // Start from the real Shopify product only; anything unknown stays empty for the seller to fill.
   const [formData, setFormData] = useState<OptimizedListingData>(
     existingListing?.optimized || {
-      title: `${product.vendor} ${product.title}`,
-      bulletPoints: [
-        "PREMIUM FABRIC: Woven with high grade yarn for comfort and longevity.",
-        "CONTEMPORARY FIT: Tailored precision for versatile daily wear.",
-        "BREATHABLE WEAVE: Optimized for Indian climate conditions.",
-        "EASY CARE: Gentle wash cold. Color tested to resist fading.",
-        "ETHICALLY CRAFTED: Manufactured under strict quality standards in India.",
-      ],
+      title: [product.vendor, product.title].filter(Boolean).join(" "),
+      bulletPoints: [],
       description: product.description_html.replace(/<[^>]*>?/gm, "").slice(0, 1000),
-      backendSearchTerms: `${product.title.toLowerCase()} ethnic casual cotton indian wear`,
+      backendSearchTerms: "",
       attributes: {
-        brand: product.vendor,
-        material: "100% Pure Cambric Cotton",
-        sizeChart: "S-38, M-40, L-42, XL-44, XXL-46 (Chest in Inches)",
-        hsnCode: "620520",
-        gstRate: 5,
-        countryOfOrigin: "India",
-        manufacturerDetails: `${product.vendor} Apparels Ltd, Industrial Area, India`,
-        packerDetails: `${product.vendor} Hub, India`,
+        brand: product.vendor || "",
+        material: "",
+        hsnCode: "",
+        gstRate: 0,
+        countryOfOrigin: "",
+        manufacturerDetails: "",
+        packerDetails: "",
       },
     }
   );
@@ -107,31 +115,18 @@ export default function ProductDetailPage() {
     }
   };
 
-  const handleSaveListing = () => {
-    const existingIdx = db.listings.findIndex(
-      (l) => l.product_id === product.id && l.marketplace_id === selectedMarketplace
-    );
-    const updatedRecord = {
-      id: existingIdx >= 0 ? db.listings[existingIdx].id : `list_${Date.now()}`,
-      product_id: product.id,
-      marketplace_id: selectedMarketplace,
-      optimized: formData,
-      validation_errors: {
-        missingFields: validation.missingFields,
-        warnings: validation.warnings,
-        fieldErrors: validation.fieldErrors,
-      },
-      status: validation.isValid ? "valid" : "needs_attention",
-      updated_at: new Date().toISOString(),
-      created_at: new Date().toISOString(),
-    };
-
-    if (existingIdx >= 0) {
-      db.listings[existingIdx] = updatedRecord as any;
-    } else {
-      db.listings.push(updatedRecord as any);
+  const handleSaveListing = async () => {
+    const res = await fetch("/api/listings/save", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ productId: product.id, marketplaceId: selectedMarketplace, optimized: formData }),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      alert(data.error || "Could not save the listing.");
+      return;
     }
-
+    router.refresh();
     setSaveSuccess(true);
     setTimeout(() => setSaveSuccess(false), 3000);
   };
