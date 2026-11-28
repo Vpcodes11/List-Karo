@@ -15,7 +15,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
 
   return (
     <div className="flex min-h-screen bg-slate-50">
-      <DashboardNav />
+      <DashboardNav shopDomain={workspace.stores.find((s) => s.is_active)?.shop_domain} />
       <div className="flex-1 flex flex-col min-w-0">
         <header className="h-16 border-b bg-white flex items-center justify-between px-6 shrink-0">
           <div className="flex items-center gap-3">

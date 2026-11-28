@@ -89,37 +89,30 @@
 
 ---
 
-## 🚀 Quickstart & Setup
+## 🚀 Deploy (Vercel + Supabase + Dodo Payments)
 
-### 1. Install Dependencies
+1. **Supabase**: create a project, then `npx supabase link --project-ref <ref>` and `npx supabase db push`
+   (applies the schema, security fixes and the marketplace reference data).
+   - Auth > URL configuration: Site URL = your domain; add `https://<domain>/auth/callback` to redirect URLs.
+   - Auth > SMTP: use Resend so magic-link emails deliver reliably.
+   - Make yourself admin after your first sign-in: `update profiles set role = 'admin' where email = '<you>';`
+2. **Vercel**: import the repo, add every variable from `.env.example` (generate `ENCRYPTION_KEY` with `openssl rand -hex 32`).
+3. **Dodo Payments**: create subscription products Starter and Pro (INR and USD) and one-time Done-For-You,
+   put their ids in `DODO_PRODUCT_*`; add a webhook to `https://<domain>/api/webhooks/dodo` and copy its secret to `DODO_PAYMENTS_WEBHOOK_KEY`.
+4. **Shopify** (optional): sellers can connect today with a custom-app Admin API token (`read_products`).
+   For one-click "Log in with Shopify", create an app in the Partner dashboard with redirect URL
+   `https://<domain>/api/auth/shopify/callback`, set `SHOPIFY_CLIENT_ID/SECRET`, and subscribe webhooks
+   `app/uninstalled`, `products/update`, `customers/data_request`, `customers/redact`, `shop/redact` to
+   `https://<domain>/api/webhooks/shopify/<topic-with-dashes>`.
+5. Check: `node scripts/smoke.mjs https://<domain>` and `https://<domain>/api/health?key=<HEALTH_KEY>`.
+
+### Local development
+
 ```bash
 pnpm install
-```
-
-### 2. Configure Environment Variables
-Copy `.env.example` to `.env.local`:
-```bash
-cp .env.example .env.local
-```
-Fill in your API keys (or run with defaults for instant offline/demo mode).
-
-### 3. Database Setup (Supabase)
-Run the migration and seed scripts in Supabase SQL editor:
-```bash
-# Migration: creates all tables, indexes, and RLS policies
-supabase/migrations/20240101000000_create_listkaro_schema.sql
-
-# Seed: populates marketplaces, templates, pricing rules, and demo catalog
-supabase/seed.sql
-```
-
-### 4. Run Development Server
-```bash
+cp .env.example .env.local   # fill in a Supabase project (local or cloud)
 pnpm dev
 ```
-Open [http://localhost:3000](http://localhost:3000) in your browser.
-
----
 
 ## 📁 Project Structure
 
@@ -181,4 +174,4 @@ listkaro/
 
 ---
 
-© 2026 ListKaro Technologies Pvt Ltd. Built for Indian E-Commerce Champions.
+

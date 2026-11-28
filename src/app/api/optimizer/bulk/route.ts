@@ -1,79 +1,56 @@
 import { NextRequest, NextResponse } from "next/server";
-import { db } from "@/lib/db";
-import { MarketplaceId } from "@/types";
-import { optimizeProductListingWithAI } from "@/lib/ai/provider";
-import { validateListingForMarketplace } from "@/lib/marketplaces/rules";
-import { checkMarketplaceImages } from "@/lib/images/checker";
+import { requireApiUser, isResponse, getPlan } from "@/lib/session";
+import { PLANS } from "@/lib/payments/service";
+import { optimizeAndSave, marketplaceBlocked, MARKETPLACES } from "@/lib/listings";
+import { measureImages } from "@/lib/images/measure";
+import { mapProduct } from "@/lib/workspace";
+import type { MarketplaceId } from "@/types";
+
+export const maxDuration = 300;
+
+async function isSingleMarketplacePlan(supabase: any, userId: string) {
+  const { plan } = await getPlan(supabase, userId);
+  return (PLANS[plan as keyof typeof PLANS]?.marketplacesAllowed ?? 1) < MARKETPLACES.length;
+}
+/** Per request; the page can call again for the next batch. */
+const MAX_LISTINGS = 40;
 
 export async function POST(req: NextRequest) {
-  try {
-    const { productIds, marketplaceIds } = await req.json();
+  const s = await requireApiUser();
+  if (isResponse(s)) return s;
+  const { productIds, marketplaceIds } = await req.json().catch(() => ({}));
+  let q = s.supabase.from("products").select("*, variants(*)").order("created_at", { ascending: false });
+  if (Array.isArray(productIds) && productIds.length) q = q.in("id", productIds);
+  const { data } = await q.limit(200);
+  const products = (data || []).map(mapProduct);
+  const requested: MarketplaceId[] = Array.isArray(marketplaceIds) && marketplaceIds.length ? marketplaceIds.filter((m: MarketplaceId) => MARKETPLACES.includes(m)) : MARKETPLACES;
+  const targets: MarketplaceId[] = [];
+  const skipped: string[] = [];
+  const singleMarketplace = await isSingleMarketplacePlan(s.supabase, s.user.id);
+  for (const m of requested) {
+    // Checked in order, so a Free account gets its first marketplace and a note about the rest.
+    if ((await marketplaceBlocked(s.supabase, s.user.id, m)) || (targets.length >= 1 && singleMarketplace)) skipped.push(m);
+    else targets.push(m);
+  }
 
-    const targetProducts = productIds?.length
-      ? db.products.filter((p) => productIds.includes(p.id))
-      : db.products;
-
-    const targetMarketplaces: MarketplaceId[] = marketplaceIds?.length
-      ? marketplaceIds
-      : ["amazon", "flipkart", "meesho", "myntra", "jiomart"];
-
-    const optimizedResults = [];
-
-    for (const product of targetProducts) {
-      for (const mId of targetMarketplaces) {
-        const category = product.selected_marketplace_categories?.[mId] || product.suggested_marketplace_categories?.[mId];
-        const optimized = await optimizeProductListingWithAI(product, mId, category);
-        const validation = validateListingForMarketplace(optimized, mId);
-        const imageChecks = await checkMarketplaceImages(product.images, mId);
-
-        const hasImageFailure = imageChecks.some((c) => c.status === "rejected");
-        const status = !validation.isValid || hasImageFailure ? "needs_attention" : "valid";
-
-        const existingIdx = db.listings.findIndex(
-          (l) => l.product_id === product.id && l.marketplace_id === mId
-        );
-
-        const record = {
-          id: existingIdx >= 0 ? db.listings[existingIdx].id : `list_${product.id}_${mId}`,
-          product_id: product.id,
-          marketplace_id: mId,
-          category,
-          optimized,
-          validation_errors: {
-            missingFields: validation.missingFields,
-            warnings: validation.warnings,
-            fieldErrors: validation.fieldErrors,
-          },
-          image_checks: imageChecks,
-          status,
-          created_at: existingIdx >= 0 ? db.listings[existingIdx].created_at : new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        };
-
-        if (existingIdx >= 0) {
-          db.listings[existingIdx] = record as any;
-        } else {
-          db.listings.push(record as any);
-        }
-
-        optimizedResults.push({
-          productId: product.id,
-          marketplaceId: mId,
-          title: optimized.title,
-          status,
-        });
+  const started = Date.now();
+  const results: Array<{ productId: string; marketplaceId: MarketplaceId; title?: string; status: string; error?: string }> = [];
+  let remaining = 0;
+  for (const product of products) {
+    const measured = await measureImages(product.images.slice(0, 4).map((i) => i.url));
+    for (const m of targets) {
+      if (results.length >= MAX_LISTINGS || Date.now() - started > 240_000) {
+        remaining++;
+        continue;
+      }
+      try {
+        const cat = product.selected_marketplace_categories?.[m] || product.suggested_marketplace_categories?.[m];
+        const r = await optimizeAndSave(s.supabase, s.user.id, product, m, cat, measured);
+        results.push({ productId: product.id, marketplaceId: m, title: r.listing.optimized?.title, status: r.listing.status });
+      } catch (e: any) {
+        results.push({ productId: product.id, marketplaceId: m, status: "error", error: e?.message || "failed" });
       }
     }
-
-    return NextResponse.json({
-      success: true,
-      totalOptimized: optimizedResults.length,
-      results: optimizedResults,
-    });
-  } catch (err: any) {
-    return NextResponse.json(
-      { error: err.message || "Bulk optimization failed" },
-      { status: 500 }
-    );
   }
+  return NextResponse.json({ success: true, skippedMarketplaces: skipped, totalOptimized: results.filter((r) => r.status !== "error").length, remaining, results });
 }

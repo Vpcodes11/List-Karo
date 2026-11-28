@@ -1,98 +1,73 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifyShopifyHmac } from "@/lib/crypto";
-import { db } from "@/lib/db";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { normalizeShopDomain } from "@/lib/shopify/client";
 
-export async function POST(
-  req: NextRequest,
-  { params }: { params: { topic: string } }
-) {
-  const topic = params.topic;
+/**
+ * Shopify webhooks (app/uninstalled, products/update and the three mandatory privacy topics).
+ * Every request must carry a valid HMAC from the app secret; there is no bypass.
+ */
+export async function POST(req: NextRequest, { params }: { params: { topic: string } }) {
   const rawBody = await req.text();
-  const hmacHeader = req.headers.get("x-shopify-hmac-sha256") || "";
-  const shopDomain = req.headers.get("x-shopify-shop-domain") || "";
-  const webhookSecret = process.env.SHOPIFY_WEBHOOK_SECRET || process.env.SHOPIFY_CLIENT_SECRET || "shopify_webhook_secret_demo";
-
-  // Verify HMAC in production
-  if (process.env.NODE_ENV === "production" && !verifyShopifyHmac(rawBody, hmacHeader, webhookSecret)) {
+  const secret = process.env.SHOPIFY_WEBHOOK_SECRET || process.env.SHOPIFY_CLIENT_SECRET || "";
+  if (!secret || !verifyShopifyHmac(rawBody, req.headers.get("x-shopify-hmac-sha256") || "", secret)) {
     return NextResponse.json({ error: "Invalid HMAC signature" }, { status: 401 });
   }
+  const shop = normalizeShopDomain(req.headers.get("x-shopify-shop-domain"));
+  let payload: any = {};
+  try {
+    payload = rawBody ? JSON.parse(rawBody) : {};
+  } catch {
+    return NextResponse.json({ error: "Bad JSON" }, { status: 400 });
+  }
+  if (!shop) return NextResponse.json({ success: true });
 
-  const payload = rawBody ? JSON.parse(rawBody) : {};
+  const admin = createAdminClient();
+  const { data: store } = await admin.from("stores").select("id").eq("shop_domain", shop).maybeSingle();
+  const now = new Date().toISOString();
 
-  switch (topic) {
-    case "app-uninstalled": {
-      const store = db.stores.find((s) => s.shop_domain === shopDomain);
-      if (store) {
-        store.is_active = false;
-        store.updated_at = new Date().toISOString();
-      }
-      return NextResponse.json({ success: true, message: "App uninstalled recorded" });
-    }
+  switch (params.topic) {
+    case "app-uninstalled":
+      if (store) await admin.from("stores").update({ is_active: false, access_token_encrypted: null, iv: null, auth_tag: null, updated_at: now }).eq("id", store.id);
+      break;
 
-    case "customers-data-request": {
-      // Mandatory GDPR webhook: Customer requests their data
-      console.log(`[GDPR] Customer data request received for shop ${shopDomain}:`, payload.customer?.id);
-      return NextResponse.json({ success: true, message: "No direct customer PII stored outside Shopify" });
-    }
+    case "customers-data-request":
+    case "customers-redact":
+      // ListKaro stores products only, never Shopify customer data, so there is nothing to return or erase.
+      break;
 
-    case "customers-redact": {
-      // Mandatory GDPR webhook: Customer requests erasure of their data
-      console.log(`[GDPR] Customer redact received for shop ${shopDomain}:`, payload.customer?.id);
-      return NextResponse.json({ success: true, message: "Customer data redact processed" });
-    }
-
-    case "shop-redact": {
-      // Mandatory GDPR webhook: Shop uninstalled > 48h, erase shop records
-      console.log(`[GDPR] Shop redact received for ${shopDomain}`);
-      const storeIdx = db.stores.findIndex((s) => s.shop_domain === shopDomain);
-      if (storeIdx >= 0) {
-        const storeId = db.stores[storeIdx].id;
-        db.stores.splice(storeIdx, 1);
-        db.products = db.products.filter((p) => p.store_id !== storeId);
-      }
-      return NextResponse.json({ success: true, message: "Shop redact completed" });
-    }
+    case "shop-redact":
+      if (store) await admin.from("stores").delete().eq("id", store.id); // products, variants and listings cascade
+      break;
 
     case "products-update": {
-      // Product title, description or price updated in Shopify
-      const shopifyProductId = payload.id ? `gid://shopify/Product/${payload.id}` : "";
-      const existingProduct = db.products.find(
-        (p) => p.shopify_product_id === shopifyProductId || p.id === payload.id
-      );
-
-      if (existingProduct) {
-        if (payload.title) existingProduct.title = payload.title;
-        existingProduct.updated_at = new Date().toISOString();
-
-        // Flag any exported listings as needing re-export
-        const affectedListings = db.listings.filter((l) => l.product_id === existingProduct.id);
-        for (const listing of affectedListings) {
-          listing.validation_errors.warnings.push("Shopify product updated. Re-export recommended to sync marketplace.");
-          if (listing.status === "exported") {
-            listing.status = "needs_attention";
-          }
-        }
+      if (!store || !payload.id) break;
+      const { data: product } = await admin
+        .from("products")
+        .update({
+          title: payload.title,
+          description_html: payload.body_html || "",
+          vendor: payload.vendor || "",
+          product_type: payload.product_type || "",
+          tags: typeof payload.tags === "string" ? payload.tags.split(",").map((t: string) => t.trim()).filter(Boolean) : [],
+          updated_at: now,
+        })
+        .eq("store_id", store.id)
+        .eq("shopify_product_id", `gid://shopify/Product/${payload.id}`)
+        .select("id")
+        .maybeSingle();
+      if (!product) break;
+      for (const v of payload.variants || []) {
+        await admin
+          .from("variants")
+          .update({ price: Number(v.price) || 0, compare_at_price: v.compare_at_price ? Number(v.compare_at_price) : null, inventory_quantity: v.inventory_quantity ?? 0, sku: v.sku || "", updated_at: now })
+          .eq("product_id", product.id)
+          .eq("shopify_variant_id", `gid://shopify/ProductVariant/${v.id}`);
       }
-      return NextResponse.json({ success: true, message: "Product update processed" });
+      // Files already uploaded to marketplaces are now out of date.
+      await admin.from("product_listings").update({ status: "needs_attention", updated_at: now }).eq("product_id", product.id).eq("status", "exported");
+      break;
     }
-
-    case "inventory-levels-update": {
-      // Inventory level changed in Shopify
-      const inventoryItemId = payload.inventory_item_id;
-      const available = payload.available;
-
-      // Update variant inventory
-      for (const prod of db.products) {
-        for (const variant of prod.variants || []) {
-          // If match found, update stock
-          variant.inventory_quantity = available ?? variant.inventory_quantity;
-        }
-      }
-
-      return NextResponse.json({ success: true, message: "Inventory level updated" });
-    }
-
-    default:
-      return NextResponse.json({ success: true, message: `Webhook ${topic} received` });
   }
+  return NextResponse.json({ success: true });
 }

@@ -1,179 +1,117 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
-import {
-  Check,
-  CheckCircle2,
-  Copy,
-  ExternalLink,
-  Key,
-  Lock,
-  RefreshCw,
-  ShieldCheck,
-  Store,
-  Zap,
-} from "lucide-react";
 import { useDb } from "@/lib/db-context";
+import { PLANS } from "@/lib/payments/service";
 
 export default function SettingsPage() {
   const db = useDb();
-  const store = db.stores[0];
-  const subscription = db.subscriptions[0];
-  const [copiedWebhook, setCopiedWebhook] = useState<string | null>(null);
+  const router = useRouter();
+  const profile: any = db.users[0] || {};
+  const store = db.stores.find((s) => s.is_active);
+  const sub: any = db.subscriptions[0];
+  const plan = PLANS[(sub?.plan || "free") as keyof typeof PLANS];
 
-  const baseUrl = typeof window !== "undefined" ? window.location.origin : "http://localhost:3000";
+  const [seller, setSeller] = useState({
+    manufacturerDetails: profile.seller_details?.manufacturerDetails || "",
+    packerDetails: profile.seller_details?.packerDetails || "",
+    importerDetails: profile.seller_details?.importerDetails || "",
+    countryOfOrigin: profile.seller_details?.countryOfOrigin || "",
+  });
+  const [msg, setMsg] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
-  const copyToClipboard = (text: string, key: string) => {
-    navigator.clipboard.writeText(text);
-    setCopiedWebhook(key);
-    setTimeout(() => setCopiedWebhook(null), 2000);
+  const saveSeller = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    const res = await fetch("/api/settings/seller", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(seller) });
+    setBusy(false);
+    setMsg(res.ok ? "Saved. New listings will use these details." : "Could not save. Please try again.");
+    if (res.ok) router.refresh();
   };
 
-  const WEBHOOKS = [
-    { topic: "app/uninstalled", url: `${baseUrl}/api/webhooks/shopify/app-uninstalled`, desc: "Deactivates store upon uninstallation" },
-    { topic: "customers/data_request", url: `${baseUrl}/api/webhooks/shopify/customers-data-request`, desc: "Mandatory GDPR data request" },
-    { topic: "customers/redact", url: `${baseUrl}/api/webhooks/shopify/customers-redact`, desc: "Mandatory GDPR customer erasure" },
-    { topic: "shop/redact", url: `${baseUrl}/api/webhooks/shopify/shop-redact`, desc: "Mandatory GDPR shop erasure after 48h" },
-    { topic: "products/update", url: `${baseUrl}/api/webhooks/shopify/products-update`, desc: "Flags marketplace listings when Shopify title/price changes" },
-    { topic: "inventory_levels/update", url: `${baseUrl}/api/webhooks/shopify/inventory-levels-update`, desc: "Syncs stock counts and triggers re-export alert" },
-  ];
+  const openPortal = async () => {
+    const res = await fetch("/api/payments/portal", { method: "POST" });
+    const data = await res.json().catch(() => ({}));
+    if (data.url) window.location.href = data.url;
+    else alert(data.error || "Could not open billing.");
+  };
+
+  const disconnect = async () => {
+    if (!store || !confirm(`Disconnect ${store.shop_domain}? Synced products and their listings will be deleted from ListKaro.`)) return;
+    await fetch("/api/shopify/disconnect", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ storeId: store.id }) });
+    router.refresh();
+  };
+
+  const field = (key: keyof typeof seller, label: string, placeholder: string) => (
+    <div>
+      <label className="text-xs font-semibold text-slate-600 block mb-1">{label}</label>
+      <Input value={seller[key]} placeholder={placeholder} onChange={(e) => setSeller({ ...seller, [key]: e.target.value })} />
+    </div>
+  );
 
   return (
-    <div className="space-y-6 max-w-5xl mx-auto pb-12">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-          Store & Security Settings
-        </h1>
-        <p className="text-xs text-slate-500">
-          Manage your Shopify connection credentials, AES-256 token encryption, webhooks, and subscription.
-        </p>
-      </div>
+    <div className="space-y-6 max-w-3xl mx-auto pb-12">
+      <h1 className="text-2xl font-bold tracking-tight text-slate-900">Settings</h1>
 
-      {/* Connected Store & Security */}
-      <Card className="bg-white shadow-sm border-slate-200">
-        <CardHeader className="p-6 border-b">
-          <div className="flex justify-between items-center">
-            <div className="flex items-center gap-2.5">
-              <Store className="h-5 w-5 text-blue-600" />
-              <CardTitle className="text-base font-bold text-slate-900">
-                Connected Shopify Merchant
-              </CardTitle>
-            </div>
-            <Badge variant="success" className="text-xs font-semibold gap-1">
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              Active Connection
-            </Badge>
-          </div>
+      <Card className="bg-white">
+        <CardHeader>
+          <CardTitle className="text-base">Seller details</CardTitle>
+          <CardDescription>Indian marketplaces require these on every listing (Legal Metrology). They are copied into your listings exactly as written.</CardDescription>
         </CardHeader>
-        <CardContent className="p-6 space-y-4 text-xs">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="font-semibold text-slate-600 block mb-1">Shop Domain</label>
-              <Input readOnly value={store.shop_domain} className="font-mono bg-slate-50" />
-            </div>
-            <div>
-              <label className="font-semibold text-slate-600 block mb-1">OAuth Granted Scopes</label>
-              <Input readOnly value={store.scopes} className="font-mono bg-slate-50" />
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4 flex items-center gap-3">
-            <Lock className="h-5 w-5 text-emerald-600 shrink-0" />
-            <div>
-              <span className="font-bold text-emerald-900 block">
-                Store Access Token Encrypted at Rest (AES-256-GCM)
-              </span>
-              <p className="text-[11px] text-emerald-700 mt-0.5">
-                Complies with Shopify Partner security guidelines. Access tokens are encrypted with 96-bit IV and auth tag before database storage.
-              </p>
-            </div>
-          </div>
+        <CardContent>
+          <form onSubmit={saveSeller} className="space-y-3">
+            {field("manufacturerDetails", "Manufacturer name and address", "Acme Textiles Pvt Ltd, Plot 12, MIDC, Pune 411019")}
+            {field("packerDetails", "Packer name and address", "Same as manufacturer, or the packer's name and address")}
+            {field("importerDetails", "Importer name and address (imported goods only)", "Leave empty if made in India")}
+            {field("countryOfOrigin", "Country of origin", "India")}
+            <Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save seller details"}</Button>
+            {msg && <p className="text-xs text-slate-600">{msg}</p>}
+          </form>
         </CardContent>
       </Card>
 
-      {/* Webhooks & GDPR Endpoints */}
-      <Card className="bg-white shadow-sm border-slate-200">
-        <CardHeader className="p-6 border-b">
-          <CardTitle className="text-base font-bold text-slate-900">
-            Shopify & Mandatory GDPR Webhooks
-          </CardTitle>
-          <CardDescription className="text-xs text-slate-500">
-            Registered webhooks for inventory sync, price diff updates, and legal metrology/GDPR compliance.
+      <Card className="bg-white">
+        <CardHeader>
+          <CardTitle className="text-base">Shopify store</CardTitle>
+          <CardDescription>Your access token is stored encrypted (AES-256-GCM) and used read-only.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3 text-sm">
+          {store ? (
+            <>
+              <p><span className="font-mono">{store.shop_domain}</span> · scopes: <span className="font-mono text-xs">{store.scopes}</span></p>
+              <p className="text-xs text-slate-500">{store.synced_at ? `Last synced ${new Date(store.synced_at).toLocaleString("en-IN")}` : "Not synced yet"}</p>
+              <Button variant="outline" onClick={disconnect}>Disconnect store</Button>
+            </>
+          ) : (
+            <p>No store connected. <Link className="underline" href="/dashboard">Connect one on the dashboard</Link>.</p>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card className="bg-white">
+        <CardHeader>
+          <CardTitle className="text-base">Plan and billing</CardTitle>
+          <CardDescription>
+            {plan?.name || "Free"} plan · up to {sub?.product_limit ?? 10} products
+            {sub?.status && sub.status !== "active" ? ` · ${sub.status.replace("_", " ")}` : ""}
+            {sub?.plan !== "free" && sub?.current_period_end ? ` · renews ${new Date(sub.current_period_end).toLocaleDateString("en-IN")}` : ""}
           </CardDescription>
         </CardHeader>
-        <CardContent className="p-6 space-y-3">
-          {WEBHOOKS.map((wh) => (
-            <div key={wh.topic} className="rounded-lg border p-3 bg-slate-50/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-              <div className="space-y-0.5">
-                <div className="flex items-center gap-2">
-                  <Badge variant="outline" className="font-mono text-[10px] bg-white">
-                    {wh.topic}
-                  </Badge>
-                  <span className="text-slate-600 text-[11px]">{wh.desc}</span>
-                </div>
-                <div className="font-mono text-[11px] text-slate-500 truncate max-w-lg">
-                  {wh.url}
-                </div>
-              </div>
-
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => copyToClipboard(wh.url, wh.topic)}
-                className="h-7 text-xs gap-1 shrink-0 bg-white"
-              >
-                {copiedWebhook === wh.topic ? (
-                  <>
-                    <Check className="h-3 w-3 text-emerald-600" />
-                    <span>Copied</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-3 w-3 text-slate-400" />
-                    <span>Copy URL</span>
-                  </>
-                )}
-              </Button>
-            </div>
-          ))}
+        <CardContent className="flex flex-wrap gap-2">
+          <Link href="/pricing"><Button>{sub?.plan && sub.plan !== "free" ? "Change plan" : "Upgrade"}</Button></Link>
+          {sub?.provider_customer_id && <Button variant="outline" onClick={openPortal}>Manage billing and invoices</Button>}
         </CardContent>
       </Card>
 
-      {/* Active Subscription Details */}
-      <Card className="bg-white shadow-sm border-slate-200">
-        <CardHeader className="p-6 border-b">
-          <div className="flex justify-between items-center">
-            <CardTitle className="text-base font-bold text-slate-900">
-              Subscription Plan & Limits
-            </CardTitle>
-            <Badge variant="default" className="bg-blue-600 font-bold uppercase text-xs">
-              {subscription.plan} Plan
-            </Badge>
-          </div>
-        </CardHeader>
-        <CardContent className="p-6 space-y-3 text-xs">
-          <div className="flex justify-between py-1.5 border-b">
-            <span className="text-slate-600">Plan Status:</span>
-            <span className="font-bold text-emerald-700 uppercase">{subscription.status}</span>
-          </div>
-          <div className="flex justify-between py-1.5 border-b">
-            <span className="text-slate-600">Billing Provider:</span>
-            <span className="font-semibold text-slate-800 uppercase">{subscription.provider} (INR)</span>
-          </div>
-          <div className="flex justify-between py-1.5 border-b">
-            <span className="text-slate-600">Product Sync Limit:</span>
-            <span className="font-bold text-slate-900">{subscription.product_limit} products</span>
-          </div>
-          <div className="flex justify-between py-1.5">
-            <span className="text-slate-600">Next Renewal Date:</span>
-            <span className="text-slate-800">{new Date(subscription.current_period_end).toLocaleDateString()}</span>
-          </div>
-        </CardContent>
-      </Card>
+      <form action="/auth/signout" method="post" className="text-xs text-slate-500">
+        Signed in as {profile.email}. <button type="submit" className="underline">Sign out</button>
+      </form>
     </div>
   );
 }

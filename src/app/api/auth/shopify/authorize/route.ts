@@ -1,19 +1,17 @@
+import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { getShopifyAuthUrl } from "@/lib/shopify/client";
+import { getShopifyAuthUrl, normalizeShopDomain, shopifyOAuthConfigured } from "@/lib/shopify/client";
+import { requireApiUser, isResponse } from "@/lib/session";
 
 export async function GET(req: NextRequest) {
-  const { searchParams } = new URL(req.url);
-  const shop = searchParams.get("shop");
+  const s = await requireApiUser();
+  if (isResponse(s)) return NextResponse.redirect(new URL("/login?next=/dashboard", req.url));
+  const shop = normalizeShopDomain(new URL(req.url).searchParams.get("shop"));
+  if (!shop) return NextResponse.redirect(new URL("/dashboard?error=Enter+your+store+as+your-store.myshopify.com", req.url));
+  if (!shopifyOAuthConfigured()) return NextResponse.redirect(new URL("/dashboard?error=Shopify+app+login+is+not+set+up+yet.+Use+an+Admin+API+access+token+instead.", req.url));
 
-  if (!shop) {
-    return NextResponse.json(
-      { error: "Missing required 'shop' query parameter (e.g. your-store.myshopify.com)" },
-      { status: 400 }
-    );
-  }
-
-  const state = `state_${Math.random().toString(36).substring(2)}_${Date.now()}`;
-  const authUrl = getShopifyAuthUrl(shop, state);
-
-  return NextResponse.redirect(authUrl);
+  const state = crypto.randomBytes(24).toString("hex");
+  const res = NextResponse.redirect(getShopifyAuthUrl(shop, state));
+  res.cookies.set("shopify_oauth_state", `${state}:${shop}`, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", maxAge: 600, path: "/" });
+  return res;
 }

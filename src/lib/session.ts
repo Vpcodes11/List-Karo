@@ -21,3 +21,12 @@ export async function getPlan(supabase: SupabaseClient, userId: string) {
   const active = data && (data.status === "active" || data.status === "past_due");
   return { plan: (active ? data.plan : "free") as string, productLimit: active ? Number(data.product_limit) : 10, row: data };
 }
+
+/** For admin API routes: the signed-in user must have role = 'admin' (set in the SQL editor). */
+export async function requireApiAdmin(): Promise<Session | NextResponse> {
+  const s = await requireApiUser();
+  if (isResponse(s)) return s;
+  const { data } = await s.supabase.from("profiles").select("role").eq("id", s.user.id).maybeSingle();
+  if (data?.role !== "admin") return NextResponse.json({ error: "Admins only." }, { status: 403 });
+  return s;
+}

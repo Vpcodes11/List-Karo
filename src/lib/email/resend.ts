@@ -32,7 +32,7 @@ export async function sendWelcomeEmail(toEmail: string, shopDomain: string) {
       </div>
 
       <p style="text-align: center; color: #94a3b8; font-size: 12px; margin-top: 24px;">
-        ListKaro Technologies India · Dedicated to Indian D2C Brands
+        ListKaro · Shopify to Indian marketplaces
       </p>
     </div>
   `;
