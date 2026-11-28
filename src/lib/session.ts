@@ -18,7 +18,9 @@ export const isResponse = (x: unknown): x is NextResponse => x instanceof NextRe
 /** The user's plan row (created by the signup trigger). */
 export async function getPlan(supabase: SupabaseClient, userId: string) {
   const { data } = await supabase.from("subscriptions").select("*").eq("user_id", userId).maybeSingle();
-  const active = data && (data.status === "active" || data.status === "past_due");
+  // One-time Done-For-You access (no subscription id) ends at current_period_end.
+  const lapsed = data && !data.provider_sub_id && data.plan !== "free" && new Date(data.current_period_end).getTime() < Date.now();
+  const active = data && !lapsed && (data.status === "active" || data.status === "past_due");
   return { plan: (active ? data.plan : "free") as string, productLimit: active ? Number(data.product_limit) : 10, row: data };
 }
 

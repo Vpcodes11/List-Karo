@@ -15,7 +15,7 @@ export async function POST(req: NextRequest) {
   if (!billingEnabled() || !pid) return NextResponse.json({ error: "Payments are not switched on yet." }, { status: 503 });
   try {
     const { data: row } = await s.supabase.from("subscriptions").select("*").eq("user_id", s.user.id).maybeSingle();
-    if (row?.provider_sub_id && row.plan !== "free") {
+    if (plan !== "done_for_you" && row?.provider_sub_id && row.plan !== "free") {
       await changePlan(row.provider_sub_id, pid);
       return NextResponse.json({ success: true, changed: true, message: "Plan change requested. It applies once the payment for the difference is confirmed." });
     }

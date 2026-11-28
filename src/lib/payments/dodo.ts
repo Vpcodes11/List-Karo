@@ -96,3 +96,41 @@ export async function applySubscription(userId: string, sub: DodoSubscription): 
   if (error) throw new Error(error.message);
   return "updated";
 }
+
+export type DodoPayment = {
+  payment_id: string;
+  status?: string | null;
+  subscription_id?: string | null;
+  customer: { customer_id: string; email: string };
+  metadata?: Record<string, string>;
+  product_cart?: Array<{ product_id: string }> | null;
+};
+
+/**
+ * Done-For-You is a one-time purchase (you deliver the onboarding by hand; see the Dodo dashboard for
+ * new orders). It gives the account 90 days of Done-For-You limits ("includes 3 months of Pro"), unless
+ * the account already has an active paid subscription, which is left untouched.
+ */
+export async function applyDoneForYou(userId: string, p: DodoPayment): Promise<"granted" | "ignored"> {
+  if (p.subscription_id || (p.status && p.status !== "succeeded")) return "ignored";
+  if (planForProduct(p.product_cart?.[0]?.product_id) !== "done_for_you" && p.metadata?.plan !== "done_for_you") return "ignored";
+  const admin = createAdminClient();
+  const { data: row } = await admin.from("subscriptions").select("plan, status, provider_sub_id").eq("user_id", userId).maybeSingle();
+  if (row?.provider_sub_id && row.plan !== "free" && (row.status === "active" || row.status === "past_due")) return "ignored";
+  await admin.from("subscriptions").upsert(
+    {
+      user_id: userId,
+      plan: "done_for_you",
+      status: "active",
+      provider: "dodo",
+      provider_sub_id: null,
+      provider_customer_id: p.customer.customer_id,
+      provider_status: "one_time",
+      product_limit: 5000,
+      current_period_end: new Date(Date.now() + 90 * 86400000).toISOString(),
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "user_id" }
+  );
+  return "granted";
+}
