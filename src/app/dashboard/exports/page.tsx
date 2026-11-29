@@ -12,13 +12,14 @@ import {
   RefreshCw,
   Sparkles,
 } from "lucide-react";
-import { db } from "@/lib/db";
+import { useDb } from "@/lib/db-context";
 import { MarketplaceId } from "@/types";
 import { MARKETPLACE_RULES } from "@/lib/marketplaces/rules";
 
 const ALL_MARKETPLACES: MarketplaceId[] = ["amazon", "flipkart", "meesho", "myntra", "jiomart"];
 
 export default function ExportsPage() {
+  const db = useDb();
   const [exportsList, setExportsList] = useState(db.exports);
   const [generatingFor, setGeneratingFor] = useState<string | null>(null);
 

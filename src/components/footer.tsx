@@ -41,9 +41,9 @@ export function Footer() {
             </h4>
             <ul className="space-y-2.5 text-xs text-stone-500">
               <li>Indian Legal Metrology Act</li>
-              <li>Verified 6-Digit HSN Codes</li>
+              <li>HSN code &amp; GST slab suggestions</li>
               <li>GST Slabs (0%, 5%, 12%, 18%)</li>
-              <li>Pure White BG Verification</li>
+              <li>White-background image checks</li>
               <li>AES-256 Token Encryption</li>
             </ul>
           </div>
@@ -56,13 +56,15 @@ export function Footer() {
               <li><Link href="/pricing" className="hover:text-stone-900 transition-colors">Pricing & Plans</Link></li>
               <li><Link href="/dashboard" className="hover:text-stone-900 transition-colors">Seller Studio</Link></li>
               <li><Link href="/dashboard/products" className="hover:text-stone-900 transition-colors">Product Catalog</Link></li>
-              <li><Link href="/admin" className="hover:text-stone-900 transition-colors">Admin Control</Link></li>
+              <li><Link href="/terms" className="hover:text-stone-900 transition-colors">Terms</Link></li>
+              <li><Link href="/privacy" className="hover:text-stone-900 transition-colors">Privacy</Link></li>
+              <li><Link href="/refunds" className="hover:text-stone-900 transition-colors">Refunds &amp; cancellation</Link></li>
             </ul>
           </div>
         </div>
 
         <div className="mt-14 pt-8 border-t border-stone-300/60 flex flex-col sm:flex-row items-center justify-between text-[11px] text-stone-400">
-          <p>© {new Date().getFullYear()} ListKaro Technologies Pvt Ltd. All rights reserved.</p>
+          <p>© {new Date().getFullYear()} {process.env.NEXT_PUBLIC_LEGAL_NAME || "ListKaro"}. All rights reserved.</p>
           <div className="flex gap-6 mt-4 sm:mt-0">
             <span>Made with precision for Indian Commerce</span>
             <span>Zero Fake Urgency Promise</span>

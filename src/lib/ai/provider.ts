@@ -1,3 +1,4 @@
+import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { MarketplaceId, Product, OptimizedListingData } from "@/types";
 import { MARKETPLACE_RULES } from "@/lib/marketplaces/rules";
@@ -10,11 +11,11 @@ export const OptimizedListingSchema = z.object({
   backendSearchTerms: z.string().optional(),
   attributes: z.object({
     brand: z.string().min(1),
-    material: z.string().min(1),
+    material: z.string().default(""),
     sizeChart: z.string().optional(),
-    hsnCode: z.string().regex(/^\d{4,8}$/, "HSN code must be 4 to 8 digits"),
-    gstRate: z.number().refine((val) => [0, 5, 12, 18, 28].includes(val), "Invalid GST rate slab"),
-    countryOfOrigin: z.string().default("India"),
+    hsnCode: z.string().regex(/^(\d{4,8})?$/, "HSN code must be 4 to 8 digits").default(""),
+    gstRate: z.number().refine((val) => [0, 5, 12, 18, 28].includes(val), "Invalid GST rate slab").default(0),
+    countryOfOrigin: z.string().default(""),
     manufacturerDetails: z.string().optional(),
     packerDetails: z.string().optional(),
     importerDetails: z.string().optional(),
@@ -123,27 +124,18 @@ async function callLLM(prompt: string, systemPrompt: string): Promise<string> {
 
   if (anthropicApiKey) {
     try {
-      const res = await fetch("https://api.anthropic.com/v1/messages", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-api-key": anthropicApiKey,
-          "anthropic-version": "2023-06-01",
-        },
-        body: JSON.stringify({
-          model: "claude-3-5-sonnet-20241022",
-          system: systemPrompt,
-          messages: [{ role: "user", content: prompt }],
-          max_tokens: 1500,
-        }),
-      });
-
-      if (res.ok) {
-        const data = await res.json();
-        return data.content[0].text;
-      }
+      const client = new Anthropic({ apiKey: anthropicApiKey });
+      const res = await client.messages.create({
+        model: process.env.ANTHROPIC_MODEL || "claude-opus-5-5",
+        max_tokens: 4000,
+        system: systemPrompt,
+        output_config: { effort: "low" },
+        messages: [{ role: "user", content: prompt }],
+      } as any);
+      if (res.stop_reason === "refusal") return "";
+      return res.content.map((c: any) => (c.type === "text" ? c.text : "")).join("");
     } catch (err) {
-      console.warn("Anthropic API call failed, falling back:", err);
+      console.warn("Anthropic API call failed:", (err as Error).message);
     }
   }
 
@@ -153,10 +145,18 @@ async function callLLM(prompt: string, systemPrompt: string): Promise<string> {
 /**
  * AI Provider Wrapper with retry on bad output & strict JSON validation
  */
+export interface SellerDetails {
+  manufacturerDetails?: string;
+  packerDetails?: string;
+  importerDetails?: string;
+  countryOfOrigin?: string;
+}
+
 export async function optimizeProductListingWithAI(
   product: Product,
   marketplaceId: MarketplaceId,
-  category?: string
+  category?: string,
+  seller: SellerDetails = {}
 ): Promise<OptimizedListingData> {
   const rules = MARKETPLACE_RULES[marketplaceId];
   const { hsn, gst } = lookupHsnAndGst(`${product.title} ${product.product_type} ${product.tags.join(" ")}`);
@@ -164,15 +164,15 @@ export async function optimizeProductListingWithAI(
   const systemPrompt = `You are ListKaro AI, an expert cataloging specialist for Indian e-commerce marketplaces (Amazon.in, Flipkart, Meesho, Myntra, JioMart).
 CRITICAL RULES:
 1. Return ONLY valid JSON matching the requested schema. No conversational preamble.
-2. NEVER invent fake customer reviews, ratings, testimonials, bogus sales numbers, or fake urgency ("Hurry only 2 left!").
+2. NEVER invent facts: no reviews, ratings, sales numbers, urgency, materials, sizes, certifications or care instructions that are not in the product data. If a field is not in the data, return an empty string for it. Sellers are legally responsible for listing accuracy.
 3. Respect all marketplace-specific catalog guidelines:
    - Amazon: Brand first, Title max ${rules.titleMaxLength} chars, 5 detailed bullet points, no promo words like 'Sale' or 'Best'.
    - Flipkart: Title format [Brand] [Feature] [Category] [Gender], max ${rules.titleMaxLength} chars, 3-5 key specs.
    - Meesho: Concise, value-focused, size chart in inches (S-38, M-40, L-42, XL-44), fabric detail.
    - Myntra: Premium fashion tone, Style Note, Material & Care, occasion-ready.
    - JioMart: Title max ${rules.titleMaxLength} chars, pack specifications, legal metrology details.
-4. Suggested HSN Code must be a 6-digit Indian HSN code (e.g., "${hsn}"). Suggested GST Rate must be standard Indian slab (5, 12, or 18).
-5. Country of origin must be "India" unless stated otherwise.`;
+4. hsnCode and gstRate: use the suggestion given below (the seller verifies it).
+5. manufacturerDetails, packerDetails, importerDetails and countryOfOrigin: copy exactly from "Seller details" below; if empty there, return "".`;
 
   const userPrompt = `Optimize the following Shopify product for marketplace: ${rules.name} (${marketplaceId}).
 Target Marketplace Category: ${category || "General / Apparel"}
@@ -183,7 +183,8 @@ Product Details:
 - Product Type: ${product.product_type || "Apparel"}
 - Description: ${product.description_html.replace(/<[^>]*>?/gm, "").slice(0, 1000)}
 - Tags: ${product.tags.join(", ")}
-- Detected HSN: ${hsn}, GST: ${gst}%
+- Suggested HSN: ${hsn}, GST: ${gst}% (seller must verify)
+- Seller details: manufacturer="${seller.manufacturerDetails || ""}", packer="${seller.packerDetails || ""}", importer="${seller.importerDetails || ""}", countryOfOrigin="${seller.countryOfOrigin || ""}"
 
 Required JSON Structure:
 {
@@ -193,17 +194,17 @@ Required JSON Structure:
   "backendSearchTerms": "string (space separated keywords without punctuation, max 200 bytes)",
   "attributes": {
     "brand": "${product.vendor || 'Brand'}",
-    "material": "string (e.g. 100% Cotton)",
-    "sizeChart": "S-38, M-40, L-42, XL-44, XXL-46 (Chest in Inches)",
+    "material": "string from the product data, or empty",
+    "sizeChart": "string from the product data or variant options, or empty",
     "hsnCode": "${hsn}",
     "gstRate": ${gst},
-    "countryOfOrigin": "India",
-    "manufacturerDetails": "${product.vendor || 'Manufacturer'}, Industrial Area, India",
-    "packerDetails": "${product.vendor || 'Manufacturer'}, India",
-    "color": "string",
-    "fitType": "Regular Fit",
-    "occasion": "Casual / Festive",
-    "washCare": "Hand wash or gentle machine wash"
+    "countryOfOrigin": "from seller details, or empty",
+    "manufacturerDetails": "from seller details, or empty",
+    "packerDetails": "from seller details, or empty",
+    "color": "from the product data or variant options, or empty",
+    "fitType": "from the product data, or empty",
+    "occasion": "from the product data, or empty",
+    "washCare": "from the product data, or empty"
   }
 }`;
 
@@ -232,7 +233,10 @@ Required JSON Structure:
     }
   }
 
-  // High-fidelity fallback heuristics if LLM keys are absent or failed after retry
+  // The template generator below invents product claims, so it is for local development only.
+  if (process.env.NODE_ENV === "production" && process.env.ALLOW_TEMPLATE_LISTINGS !== "true") {
+    throw new Error("AI listing writer is unavailable right now. Please try again in a few minutes.");
+  }
   return generateDeterministicFallback(product, marketplaceId, hsn, gst);
 }
 

@@ -1,35 +1,31 @@
 import { NextRequest, NextResponse } from "next/server";
-import { db } from "@/lib/db";
+import { requireApiAdmin, isResponse } from "@/lib/session";
 
 export async function GET() {
-  return NextResponse.json({
-    success: true,
-    pricingRules: db.pricingRules,
-  });
+  const s = await requireApiAdmin();
+  if (isResponse(s)) return s;
+  const { data } = await s.supabase.from("pricing_rules").select("*").order("marketplace_id");
+  return NextResponse.json({ success: true, pricingRules: data || [] });
 }
 
+/** Marketplace fee assumptions used by the price calculator (RLS: admins only). */
 export async function POST(req: NextRequest) {
-  try {
-    const { id, marketplace_id, commission_percent, fixed_fee, shipping_fee, marketplace_gst_percent } = await req.json();
-
-    const idx = db.pricingRules.findIndex(
-      (r) => r.id === id || r.marketplace_id === marketplace_id
-    );
-
-    if (idx >= 0) {
-      db.pricingRules[idx] = {
-        ...db.pricingRules[idx],
-        commission_percent: Number(commission_percent ?? db.pricingRules[idx].commission_percent),
-        fixed_fee: Number(fixed_fee ?? db.pricingRules[idx].fixed_fee),
-        shipping_fee: Number(shipping_fee ?? db.pricingRules[idx].shipping_fee),
-        marketplace_gst_percent: Number(marketplace_gst_percent ?? db.pricingRules[idx].marketplace_gst_percent),
-        updated_at: new Date().toISOString(),
-      };
-      return NextResponse.json({ success: true, rule: db.pricingRules[idx] });
+  const s = await requireApiAdmin();
+  if (isResponse(s)) return s;
+  const b = await req.json().catch(() => ({}));
+  const n = (v: unknown) => (v === undefined || v === null || v === "" ? undefined : Number(v));
+  const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+  for (const k of ["commission_percent", "fixed_fee", "shipping_fee", "marketplace_gst_percent"]) {
+    const v = n(b[k]);
+    if (v !== undefined) {
+      if (!Number.isFinite(v) || v < 0) return NextResponse.json({ error: `${k} must be a positive number` }, { status: 400 });
+      patch[k] = v;
     }
-
-    return NextResponse.json({ error: "Pricing rule not found" }, { status: 404 });
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
   }
+  let q = s.supabase.from("pricing_rules").update(patch);
+  q = b.id ? q.eq("id", b.id) : q.eq("marketplace_id", b.marketplace_id).eq("is_default", true);
+  const { data, error } = await q.select();
+  if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+  if (!data?.length) return NextResponse.json({ error: "Pricing rule not found" }, { status: 404 });
+  return NextResponse.json({ success: true, rule: data[0] });
 }

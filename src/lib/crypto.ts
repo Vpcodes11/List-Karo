@@ -1,10 +1,9 @@
 import crypto from "crypto";
 
 const ALGORITHM = "aes-256-gcm";
-const DEFAULT_SECRET = "listkaro-super-secure-32-byte-secret-key-123456";
-
 function getEncryptionKey(): Buffer {
-  const envKey = process.env.ENCRYPTION_KEY || DEFAULT_SECRET;
+  const envKey = process.env.ENCRYPTION_KEY || (process.env.NODE_ENV === "production" ? "" : "listkaro-local-dev-only-key");
+  if (!envKey) throw new Error("ENCRYPTION_KEY is not set");
   // Ensure key is 32 bytes for aes-256-gcm
   return crypto.createHash("sha256").update(envKey).digest();
 }

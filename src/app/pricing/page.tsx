@@ -23,12 +23,15 @@ export default function PricingPage() {
         body: JSON.stringify({ planId, currency }),
       });
 
+      if (res.status === 401) {
+        window.location.href = `/login?next=/pricing`;
+        return;
+      }
       const data = await res.json();
       if (data.checkoutUrl) {
-        window.location.href = data.checkoutUrl;
-      } else if (data.orderId) {
-        // Razorpay modal or demo activation
-        window.location.href = `/dashboard?payment_success=true&plan=${planId}&order=${data.orderId}`;
+        window.location.href = data.checkoutUrl; // secure Dodo Payments checkout
+      } else {
+        alert(data.message || data.error || "Something went wrong. Please try again.");
       }
     } catch (err) {
       console.error("Subscription initiation error:", err);
@@ -62,7 +65,7 @@ export default function PricingPage() {
                     : "text-slate-600 hover:text-slate-900"
                 }`}
               >
-                ₹ INR (Razorpay / UPI / Netbanking)
+                ₹ INR (UPI, cards, netbanking)
               </button>
               <button
                 onClick={() => setCurrency("USD")}
@@ -72,7 +75,7 @@ export default function PricingPage() {
                     : "text-slate-600 hover:text-slate-900"
                 }`}
               >
-                $ USD (Stripe / International Cards)
+                $ USD (international cards)
               </button>
             </div>
           </div>
@@ -203,7 +206,7 @@ export default function PricingPage() {
                   "Done-For-You" Marketplace Onboarding Add-on
                 </h3>
                 <p className="mt-2 text-slate-600 text-sm leading-relaxed">
-                  Don't want to navigate seller panel approvals, brand registry, or catalog review yourself? Our in-house Indian e-commerce operations team manages your brand approval and initial flawless upload from start to finish.
+                  Don't want to navigate seller panel approvals, brand registry, or catalog review yourself? We set up your marketplace catalogue with you and handle the first bulk upload, fixing errors until it is accepted.
                 </p>
                 <ul className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-slate-700 font-medium">
                   <li className="flex items-center gap-2">
@@ -213,7 +216,7 @@ export default function PricingPage() {
                     <Check className="h-3.5 w-3.5 text-indigo-600" /> Brand registry approval assistance
                   </li>
                   <li className="flex items-center gap-2">
-                    <Check className="h-3.5 w-3.5 text-indigo-600" /> 100% Guaranteed zero catalog error rate
+                    <Check className="h-3.5 w-3.5 text-indigo-600" /> We fix upload errors until your first upload is accepted
                   </li>
                   <li className="flex items-center gap-2">
                     <Check className="h-3.5 w-3.5 text-indigo-600" /> Includes 3 months of ListKaro Pro
@@ -267,7 +270,7 @@ export default function PricingPage() {
                   Are marketplace commission rates editable?
                 </h4>
                 <p className="mt-2 text-sm text-slate-600 leading-relaxed">
-                  Yes! Marketplace commission rates, closing fees, and shipping slabs are stored in editable database configuration rules, not hardcoded. You can adjust the commission % per category or override them anytime in your admin settings.
+                  Yes! Marketplace commission rates, closing fees, and shipping slabs are stored in editable configuration, not hardcoded. Fees change often, so check them against your seller panel before pricing.
                 </p>
               </div>
             </div>

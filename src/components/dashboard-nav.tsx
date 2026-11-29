@@ -30,7 +30,7 @@ const NAV_ITEMS = [
   { label: "Settings", href: "/dashboard/settings", icon: Settings },
 ];
 
-export function DashboardNav() {
+export function DashboardNav({ shopDomain }: { shopDomain?: string }) {
   const pathname = usePathname();
 
   return (
@@ -46,7 +46,7 @@ export function DashboardNav() {
               List<span className="text-blue-600">Karo</span>
             </span>
             <span className="ml-1 rounded bg-blue-100 px-1.5 py-0.2 text-[9px] font-semibold text-blue-700">
-              v1.0
+              beta
             </span>
           </div>
         </Link>
@@ -55,13 +55,13 @@ export function DashboardNav() {
       {/* Connected Store Widget */}
       <div className="p-4 border-b bg-slate-50/50">
         <div className="flex items-center justify-between text-xs text-slate-500 mb-1">
-          <span>Active Shopify Store</span>
-          <span className="h-2 w-2 rounded-full bg-emerald-500" />
+          <span>Shopify store</span>
+          <span className={cn("h-2 w-2 rounded-full", shopDomain ? "bg-emerald-500" : "bg-slate-300")} />
         </div>
         <div className="flex items-center gap-2">
           <Store className="h-4 w-4 text-slate-400" />
           <span className="text-xs font-semibold text-slate-800 truncate">
-            virasat-crafts.myshopify.com
+            {shopDomain || "Not connected"}
           </span>
         </div>
       </div>

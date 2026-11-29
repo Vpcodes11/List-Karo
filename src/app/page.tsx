@@ -117,19 +117,19 @@ export default function HomePage() {
 
               {/* Elevated Subtitle */}
               <p className="mx-auto max-w-2xl text-base sm:text-xl text-stone-600 font-light leading-relaxed">
-                Take your Shopify catalog and get it immediately cataloged, verified, and exported for{" "}
+                Take your Shopify catalog and turn it into marketplace-ready upload files for{" "}
                 <strong className="font-semibold text-stone-900">Amazon.in, Flipkart, Meesho, Myntra, and JioMart</strong>.
-                AI rewrites titles to exact length formulas, generates 5 bullet points, suggests 6-digit HSN codes & GST slabs, and audits image compliance.
+                AI rewrites titles to exact length formulas, generates 5 bullet points, suggests HSN codes & GST slabs for you to confirm, and checks image size and backgrounds.
               </p>
 
               {/* CTA Group */}
               <div className="pt-4 flex flex-col sm:flex-row items-center justify-center gap-3.5">
-                <Link href="/dashboard">
+                <Link href="/login">
                   <Button
                     size="lg"
                     className="h-13 px-8 rounded-full bg-stone-900 hover:bg-stone-800 text-stone-50 font-medium text-sm shadow-pin hover:shadow-pin-hover transition-all duration-300 gap-2"
                   >
-                    <span>Launch with Demo Catalog</span>
+                    <span>Start free with 10 products</span>
                     <ArrowRight className="h-4 w-4 text-stone-400" />
                   </Button>
                 </Link>

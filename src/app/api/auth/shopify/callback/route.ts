@@ -1,53 +1,33 @@
 import { NextRequest, NextResponse } from "next/server";
-import { exchangeCodeForAccessToken } from "@/lib/shopify/client";
-import { encryptToken } from "@/lib/crypto";
-import { db } from "@/lib/db";
+import { exchangeCodeForAccessToken, normalizeShopDomain, verifyOAuthHmac } from "@/lib/shopify/client";
+import { requireApiUser, isResponse } from "@/lib/session";
+import { saveStoreConnection } from "@/lib/stores";
 
 export async function GET(req: NextRequest) {
-  const { searchParams } = new URL(req.url);
-  const shop = searchParams.get("shop");
-  const code = searchParams.get("code");
+  const params = new URL(req.url).searchParams;
+  const fail = (msg: string) => {
+    const r = NextResponse.redirect(new URL(`/dashboard?error=${encodeURIComponent(msg)}`, req.url));
+    r.cookies.delete("shopify_oauth_state");
+    return r;
+  };
+  const s = await requireApiUser();
+  if (isResponse(s)) return NextResponse.redirect(new URL("/login?next=/dashboard", req.url));
 
-  if (!shop || !code) {
-    return NextResponse.redirect(
-      new URL("/dashboard?error=Missing_Shopify_OAuth_Params", req.url)
-    );
-  }
+  const shop = normalizeShopDomain(params.get("shop"));
+  const code = params.get("code");
+  const [savedState, savedShop] = (req.cookies.get("shopify_oauth_state")?.value || "").split(":");
+  if (!shop || !code) return fail("Shopify did not send the expected details. Please try connecting again.");
+  if (!verifyOAuthHmac(params)) return fail("Shopify's signature did not check out. Please try connecting again.");
+  if (!savedState || savedState !== params.get("state") || savedShop !== shop) return fail("That Shopify login expired. Please try connecting again.");
 
   try {
     const { accessToken, scopes } = await exchangeCodeForAccessToken(shop, code);
-    const { encryptedData, iv, authTag } = encryptToken(accessToken);
-
-    const existingStore = db.stores.find((s) => s.shop_domain === shop);
-    if (existingStore) {
-      existingStore.access_token_encrypted = encryptedData;
-      existingStore.iv = iv;
-      existingStore.auth_tag = authTag;
-      existingStore.scopes = scopes;
-      existingStore.is_active = true;
-      existingStore.updated_at = new Date().toISOString();
-    } else {
-      db.stores.push({
-        id: `store_${Date.now()}`,
-        user_id: "user_demo",
-        shop_domain: shop,
-        access_token_encrypted: encryptedData,
-        iv,
-        auth_tag: authTag,
-        scopes,
-        is_active: true,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      });
-    }
-
-    return NextResponse.redirect(
-      new URL("/dashboard?shopify_connected=true", req.url)
-    );
-  } catch (err: any) {
+    await saveStoreConnection(s.user.id, shop, accessToken, scopes);
+    const r = NextResponse.redirect(new URL("/dashboard?shopify_connected=true", req.url));
+    r.cookies.delete("shopify_oauth_state");
+    return r;
+  } catch (err) {
     console.error("Shopify OAuth callback error:", err);
-    return NextResponse.redirect(
-      new URL(`/dashboard?error=${encodeURIComponent(err.message)}`, req.url)
-    );
+    return fail("Could not finish connecting to Shopify. Please try again.");
   }
 }

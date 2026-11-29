@@ -16,13 +16,14 @@ import {
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
-import { db } from "@/lib/db";
+import { useDb } from "@/lib/db-context";
 import { MarketplaceId } from "@/types";
 import { MARKETPLACE_RULES } from "@/lib/marketplaces/rules";
 
 const ALL_MARKETPLACES: MarketplaceId[] = ["amazon", "flipkart", "meesho", "myntra", "jiomart"];
 
 export default function BulkOptimizerPage() {
+  const db = useDb();
   const [selectedMarketplaces, setSelectedMarketplaces] = useState<MarketplaceId[]>(ALL_MARKETPLACES);
   const [isProcessing, setIsProcessing] = useState(false);
   const [progress, setProgress] = useState(0);

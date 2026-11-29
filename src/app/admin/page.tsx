@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { PLANS } from "@/lib/payments/service";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -19,11 +21,16 @@ import {
   Store,
   Users,
 } from "lucide-react";
-import { db } from "@/lib/db";
+import { useDb } from "@/lib/db-context";
 import { formatINR } from "@/lib/utils";
 import { MarketplaceId } from "@/types";
 
 export default function AdminPage() {
+  const db = useDb();
+  const router = useRouter();
+  const paying = db.subscriptions.filter((x) => x.plan !== "free" && x.status === "active");
+  const listMrr = paying.reduce((n, x) => n + (x.plan === "done_for_you" ? 0 : PLANS[x.plan]?.priceINR || 0), 0);
+  const emailOf = (userId: string) => (db.users as any[]).find((u) => u.id === userId)?.email || userId;
   const [pricingRules, setPricingRules] = useState(db.pricingRules);
   const [templates, setTemplates] = useState(db.templates);
   const [selectedTemplate, setSelectedTemplate] = useState(templates[0]);
@@ -47,7 +54,7 @@ export default function AdminPage() {
       });
       const data = await res.json();
       if (data.success) {
-        setPricingRules(db.pricingRules);
+        router.refresh();
         setSaveStatus("Pricing rule updated successfully!");
         setTimeout(() => setSaveStatus(null), 3000);
       }
@@ -69,7 +76,7 @@ export default function AdminPage() {
       });
       const data = await res.json();
       if (data.success) {
-        setTemplates(db.templates);
+        router.refresh();
         setSaveStatus(`Template ${selectedTemplate.marketplace_id} updated!`);
         setTimeout(() => setSaveStatus(null), 3000);
       }
@@ -160,11 +167,11 @@ export default function AdminPage() {
               <CardHeader className="p-4 pb-2">
                 <CardDescription className="text-xs">Monthly Recurring Revenue</CardDescription>
                 <CardTitle className="text-2xl font-bold text-emerald-600">
-                  {formatINR(2999)}
+                  {formatINR(listMrr)}
                 </CardTitle>
               </CardHeader>
               <CardContent className="p-4 pt-0 text-xs text-slate-500">
-                Razorpay & Stripe Subscriptions
+                {paying.length} paying accounts at list price (INR). Actual revenue: Dodo dashboard.
               </CardContent>
             </Card>
           </div>
@@ -335,7 +342,7 @@ export default function AdminPage() {
               <thead>
                 <tr className="border-b bg-slate-50 text-slate-600 font-semibold uppercase">
                   <th className="py-3 px-4">Store Domain</th>
-                  <th className="py-3 px-4">Merchant Name</th>
+                  <th className="py-3 px-4">Account</th>
                   <th className="py-3 px-4">Status</th>
                   <th className="py-3 px-4">Scopes Granted</th>
                   <th className="py-3 px-4">Last Synced</th>
@@ -348,10 +355,10 @@ export default function AdminPage() {
                       <Store className="h-4 w-4 text-blue-600" />
                       <span>{s.shop_domain}</span>
                     </td>
-                    <td className="py-3 px-4 text-slate-700">Aakash Sharma (merchant@virasatcrafts.com)</td>
+                    <td className="py-3 px-4 text-slate-700">{emailOf(s.user_id)}</td>
                     <td className="py-3 px-4">
-                      <Badge variant="success" className="text-[10px]">
-                        Active
+                      <Badge variant={s.is_active ? "success" : "outline"} className="text-[10px]">
+                        {s.is_active ? "Active" : "Uninstalled"}
                       </Badge>
                     </td>
                     <td className="py-3 px-4 font-mono text-[11px] text-slate-500">
